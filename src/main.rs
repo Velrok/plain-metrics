@@ -1,6 +1,7 @@
 mod actions;
 mod cli;
 mod metrics;
+mod retention;
 mod socket_reader;
 mod tsv_writer;
 

@@ -26,6 +26,12 @@ Goal: float-only metrics server plus `metrics` CLI (server, record).
 - D21 – The CLI timestamp is fractional unix **seconds** (`f64`), converted to `i64` ns when building a `Metric`. Easier to type and read than ns. `f64` gives ~0.24 µs at the current epoch (as in D13); `f128` is nightly-only. Storage stays ns (D14); supersedes only the ns CLI unit in D14.
 - D22 – `record` sends to the running server over its local Unix socket, one TSV line per metric (the format the socket reader parses). Optional `--socket <PATH>`, default as in D17; exits 1 if it cannot connect. Answers the open question on `record --socket`. Evidence: manual run of server + `record` wrote both metrics to hourly TSV files.
 
+## 2026-12-28
+
+- D23 – The server deletes data older than 1 year (365 days), on start and then hourly. Files otherwise grow forever (user request). Fixed, no flag, until someone needs another value.
+- D24 – Age comes from the hour in the file name, not mtime, so it is the age of the data. Consequence: records backfilled with a timestamp over a year old are deleted within the hour.
+- D25 – Cleanup only deletes files that sit exactly where the TSV writer would put that hour, plus date folders it empties. Other files in the data dir are never touched. Evidence: `src/retention.rs` tests.
+
 ## Open questions
 
 - Validate `MetricArg`: reject empty name, NaN/inf and negative timestamps, so the seconds→ns cast cannot saturate or give 0 for NaN.

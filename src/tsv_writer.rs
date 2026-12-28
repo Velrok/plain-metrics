@@ -1,8 +1,12 @@
 use core::time;
 use std::io::Write;
+use std::time::Instant;
 use std::{collections::HashMap, fs, io, path, sync::mpsc};
 
-use crate::metrics;
+use crate::{metrics, retention};
+
+/// How often to look for expired files. They cover an hour each, so more often gains nothing.
+const CLEANUP_INTERVAL: time::Duration = time::Duration::from_hours(1);
 
 pub fn run(data_dir: &path::PathBuf, receiver: mpsc::Receiver<metrics::Metric>) {
     // err unless data exists; is a dir ; and writable
@@ -20,7 +24,15 @@ pub fn run(data_dir: &path::PathBuf, receiver: mpsc::Receiver<metrics::Metric>) 
         panic!("data dir {} is not writable", data_dir.display());
     }
 
+    let mut last_cleanup: Option<Instant> = None;
     loop {
+        if last_cleanup.is_none_or(|at| at.elapsed() >= CLEANUP_INTERVAL) {
+            if let Err(err) = retention::delete_expired(data_dir, jiff::Timestamp::now()) {
+                eprintln!("failed to delete expired TSV files: {err}");
+            }
+            last_cleanup = Some(Instant::now());
+        }
+
         match receiver.try_recv() {
             Ok(metric) => match batch_write(&data_dir, metric, receiver.try_iter().collect()) {
                 Ok(()) => {}
@@ -93,11 +105,16 @@ fn path_for_metric(
         ));
     };
 
+    Ok(path_for_hour(data_dir, ts))
+}
+
+/// The file for the hour that contains `ts`: `<data-dir>/YYYY/MM/DD/YYYY-MM-DDTHHZ.tsv` (UTC).
+pub fn path_for_hour(data_dir: &path::Path, ts: jiff::Timestamp) -> path::PathBuf {
     // Rebuilding from components drops repeated and trailing separators (e.g. from `$TMPDIR`).
     let mut data_dir: path::PathBuf = data_dir.components().collect();
     data_dir.push(ts.strftime("%Y/%m/%d/").to_string());
     data_dir.push(ts.strftime("%Y-%m-%dT%HZ.tsv").to_string());
-    Ok(data_dir)
+    data_dir
 }
 
 #[cfg(test)]

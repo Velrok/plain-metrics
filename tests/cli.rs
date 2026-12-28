@@ -184,3 +184,22 @@ fn record_requires_at_least_one_metric() {
 
     assert_eq!(output.status.code(), Some(2), "{output:?}");
 }
+
+#[test]
+fn server_deletes_data_older_than_a_year_on_start() {
+    let dir = TempDir::new("retention");
+    let day = dir.path().join("data/2020/01/01");
+    fs::create_dir_all(&day).expect("create old day");
+    fs::write(day.join("2020-01-01T00Z.tsv"), "old\t1\t0\n").expect("write old file");
+
+    let server = Server::start(&dir);
+    let output = record(&server.socket, &["new=1"]);
+
+    assert!(output.status.success(), "{output:?}");
+    wait_until(
+        || tsv_lines(&server.data_dir).len() == 1,
+        "only the new metric to be left",
+    );
+    assert!(tsv_lines(&server.data_dir)[0].starts_with("new\t"));
+    assert!(!server.data_dir.join("2020").exists());
+}
